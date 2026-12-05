@@ -45,7 +45,7 @@ def process_published_record(pid):
     except InvalidRecord as exc:
         # If the record is invalid, don't retry the task.
         current_app.logger.info(
-            "Invalid record, skipping deposit creation.", exc_info=True
+            "Skipping Software Heritage deposit for record %s: %s", pid, exc
         )
         return
     except Exception as exc:
