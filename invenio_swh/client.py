@@ -8,7 +8,7 @@ import urllib
 import xmltodict
 from lxml import etree
 
-from invenio_swh.errors import ClientException
+from invenio_swh.errors import ClientException, DepositForbidden
 from invenio_swh.serializer import SoftwareHeritageXMLSerializer
 
 
@@ -81,6 +81,8 @@ class SWHCLient(object):
         resp, content = self.client.h.request(
             self.collection_iri, "POST", headers=headers, payload=data
         )
+        if resp.status == 403:
+            raise DepositForbidden("Failed to create deposit: 403")
         if resp.status >= 300:
             raise ClientException(f"Failed to create deposit: {resp.status}")
         return self._parse_response(content)

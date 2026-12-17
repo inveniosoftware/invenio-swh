@@ -18,6 +18,10 @@ class ClientException(Exception):
     """Generic implementation of a client exception (e.g. request failed on remote)."""
 
 
+class DepositForbidden(ClientException):
+    """The remote account is not permitted to create a deposit."""
+
+
 class DepositWaiting(InvenioSWHException):
     """Raised when the deposit status is "waiting"."""
 

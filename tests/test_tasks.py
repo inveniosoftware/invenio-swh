@@ -4,11 +4,59 @@
 
 import logging
 from io import BytesIO
+from threading import Thread
 
 import pytest
+import sword2
+from werkzeug.serving import make_server
 
+from invenio_swh.client import SWHCLient
+from invenio_swh.controller import SWHController
+from invenio_swh.errors import ClientException, DepositForbidden
 from invenio_swh.models import SWHDepositModel
+from invenio_swh.proxies import current_swh_service as service
 from invenio_swh.tasks import process_published_record
+
+
+@pytest.mark.parametrize(
+    "status, exception, attempts",
+    [(403, DepositForbidden, 1), (503, ClientException, 4)],
+)
+def test_publish_remote_failure(
+    app, minimal_record, zip_file, create_record_factory, status, exception, attempts
+):
+    """Permission failures stay failed without retries; server errors still retry."""
+    record = create_record_factory(minimal_record, files=[("code.zip", zip_file)])
+    deposits = SWHDepositModel.query.count()
+    requests = []
+
+    def remote(environ, start_response):
+        requests.append((environ["REQUEST_METHOD"], environ["PATH_INFO"]))
+        environ["wsgi.input"].read(int(environ["CONTENT_LENGTH"]))
+        start_response(f"{status} Error", [("Content-Type", "application/json")])
+        return [b'{"detail":"You do not have permission to perform this action."}']
+
+    with make_server("127.0.0.1", 0, remote) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        controller = service.controller
+        service.controller = SWHController(
+            SWHCLient(
+                sword2.Connection(), f"http://127.0.0.1:{server.server_port}/1/test/"
+            )
+        )
+        try:
+            result = process_published_record.apply(args=(record.id,), throw=False)
+        finally:
+            service.controller = controller
+            server.shutdown()
+            thread.join()
+
+    assert result.failed()
+    assert type(result.result) is exception
+    assert str(result.result) == f"Failed to create deposit: {status}"
+    assert requests == [("POST", "/1/test/")] * attempts
+    assert SWHDepositModel.query.count() == deposits
 
 
 @pytest.mark.parametrize(

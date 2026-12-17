@@ -11,6 +11,7 @@ from invenio_rdm_records.proxies import current_rdm_records_service as record_se
 from invenio_records_resources.services.uow import UnitOfWork
 
 from invenio_swh.errors import (
+    DepositForbidden,
     DepositNotFound,
     DepositPollFailed,
     DepositWaiting,
@@ -20,7 +21,7 @@ from invenio_swh.models import SWHDepositStatus
 from invenio_swh.proxies import current_swh_service as service
 
 
-@shared_task(max_retries=3)
+@shared_task(max_retries=3, throws=(DepositForbidden,))
 def process_published_record(pid):
     """Process a published record.
 
@@ -48,6 +49,14 @@ def process_published_record(pid):
             "Skipping Software Heritage deposit for record %s: %s", pid, exc
         )
         return
+    except DepositForbidden:
+        # Retrying the same account cannot repair a permission denial.
+        current_app.logger.error(
+            "Software Heritage deposit forbidden for record %s; "
+            "check the account's deposit permission and collection access.",
+            pid,
+        )
+        raise
     except Exception as exc:
         # If it fails, the deposit was rolled back. We can create it later if the record is valid.
         current_app.logger.exception("Failed to create deposition for archival.")
