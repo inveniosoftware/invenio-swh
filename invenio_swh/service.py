@@ -317,9 +317,6 @@ class SWHService(object):
         """
         # Check number of files
         if not len(files) == 1:
-            current_app.logger.warning(
-                "Software Heritage integration only enabled for one file."
-            )
             raise InvalidRecord("Integration only accepts one file.")
 
         # Check file extension
